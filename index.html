@@ -78,6 +78,7 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
 .legend[hidden]{display:none}
 .legend .ramp{height:10px;width:160px;border-radius:3px}
 .legend .r{display:flex;align-items:center;gap:8px}
+.legend .r[hidden]{display:none}
 .sw{width:18px;height:10px;border-radius:2px;display:inline-block}
 .hatch{background:repeating-linear-gradient(45deg,#7c8288 0 2px,#c9cdd1 2px 5px)}
 
@@ -88,6 +89,16 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
 .itip b{color:var(--ink)}
 .plab span{display:inline-block;font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;transform:translate(-50%,-50%);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
 .err{position:fixed;left:0;right:0;top:45%;text-align:center;z-index:1003;padding:0 20px}
+
+/* 보기 방식 전환(2026-11-28): 지도 모드 = 걷는 길에 점수 그라데이션, 격자 모드 = 100m 칸 히트맵 */
+.mode{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;gap:2px;padding:4px;border-radius:12px;background:var(--glass);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.mode button{font:inherit;font-size:14px;font-weight:500;min-height:34px;min-width:64px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--mute);cursor:pointer;display:flex;align-items:center;gap:6px;transition:background .15s,color .15s}
+.mode button:hover{color:var(--ink);background:var(--btn)}
+.mode button[aria-pressed=true]{background:var(--btn-ink);color:#fff;font-weight:700}
+.mode button:disabled{opacity:.45;cursor:not-allowed}
+.mode svg{width:16px;height:16px;flex:none}
+@media (max-width:560px){.mode{top:62px}}
+.leaflet-walk-pane canvas{position:absolute;left:0;top:0;pointer-events:none}
 </style>
 </head>
 <body>
@@ -100,6 +111,13 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
   <span>walkable-seoul</span>
 </a>
 
+<div class="mode" id="mode" role="group" aria-label="보기 방식">
+  <button data-m="map" aria-pressed="true" title="걷는 길에 점수 색을 칠해 봅니다">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13c2.5-1 2-4 5-5s3.5-3.5 7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>지도</button>
+  <button data-m="grid" aria-pressed="false" title="100m 칸 히트맵으로 봅니다">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor"/></svg>격자</button>
+</div>
+
 <button class="fab" id="fabInfo" aria-expanded="false" aria-controls="cardInfo" aria-label="점수 산정 방식 보기">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
 </button>
@@ -107,7 +125,7 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
   <h2 id="infoTitle">점수는 이렇게 매겼어요</h2>
   <p class="small">서울 <span id="nReg">네</span> 권역을 100m 칸으로 나누고, 칸마다 공공데이터 지표 9개로 세 영역 점수를 냈습니다.</p>
   <div class="dom"><b>안전성</b><span>보도 폭 · CCTV · 보행 사고다발지</span><b>쾌적성</b><span>보행 혼잡도 · 가로수 · 녹지</span><b>흥미도</b><span>가게 밀도 · 업종 다양성 · 문화·여가</span></div>
-  <p class="small">지표는 0~1로 맞춰 영역마다 평균 내고, 세 영역을 가중 평균해 종합 점수를 냅니다. 색은 <b>권역 안 순위</b>(주변 1칸 평균)입니다. <span class="sw hatch" style="vertical-align:-1px"></span> 회색 빗금은 자동차전용도로만 지나 계산에서 뺀 칸입니다.</p>
+  <p class="small">지표는 0~1로 맞춰 영역마다 평균 내고, 세 영역을 가중 평균해 종합 점수를 냅니다. 색은 <b>권역 안 순위</b>(주변 1칸 평균)입니다. 지도 모드는 걷는 길에 칸 점수를 이어 칠하고, 격자 모드는 칸 자체를 칠합니다. <span class="sw hatch" style="vertical-align:-1px"></span> 회색 빗금은 자동차전용도로만 지나 계산에서 뺀 칸입니다.</p>
   <button class="more" id="more" aria-controls="side">더보기</button>
 </section>
 
@@ -130,6 +148,7 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
     <li>보행량: 서울시 S-DoT 유동인구(2026.11.2~11.15)</li>
     <li>가로수: 서울시 가로수 위치정보(2026)</li>
     <li>업소: 소상공인시장진흥공단 상가(상권)정보(2026년 9월)</li>
+    <li id="srcWalk">보행 경로(지도 모드): © OpenStreetMap contributors (ODbL)</li>
     <li>녹지·문화시설·궁궐 경계·도로 분류·구 경계·배경지도: © OpenStreetMap contributors (ODbL)</li>
   </ul>
   <p class="small">원자료는 게시하지 않고 100m 칸 집계값만 담았습니다.</p>
@@ -164,7 +183,7 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
 
 <div class="legend" id="legend" hidden>
   <div class="r"><span>하위</span><span class="ramp" id="ramp"></span><span>상위</span></div>
-  <div class="r"><span class="sw hatch"></span>계산 제외(자동차전용도로)</div>
+  <div class="r" id="lgHatch"><span class="sw hatch"></span>계산 제외(자동차전용도로)</div>
   <div class="small" id="lgNote"></div>
 </div>
 <div class="tip" id="tip"></div>
@@ -182,8 +201,9 @@ const IND=[['안전성','보도 폭','칸 안 간선도로의 평균 보도 폭 
 ['흥미도','문화·여가','반경 400m 안 박물관·갤러리·극장·유적·서점 등']];
 const DOM=['안전성','쾌적성','흥미도'];let RN={},REGIONS=[];   // 권역 목록·이름은 grid.json meta에서 읽는다(종로·중구 3분할 → A1·A2·A3·B)
 const HEAT_ZOOM=13,PLACE_ZOOM=14,ACC='#ff4a1c';
-const st={layer:'total',w:[50,50,50]};
-let D,cells=[],ctxL={},GU=[],INACTIVE=[],map,hatchSvg=null;
+const MODES=['map','grid'];
+const st={layer:'total',w:[50,50,50],mode:MODES.includes(new URLSearchParams(location.search).get('mode'))?new URLSearchParams(location.search).get('mode'):'map'};
+let D,cells=[],ctxL={},GU=[],INACTIVE=[],WALK=null,walk=null,map,hatchSvg=null;
 const M={cells:L.layerGroup(),excl:L.layerGroup(),places:L.layerGroup(),outline:{}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -197,7 +217,13 @@ const byReg=r=>cells.filter(c=>c.reg===r);
 // 다크 색 단계는 흰색까지 가지 않게 끝을 밝은 하늘색으로(스크린 혼합 때 지도 글자가 묻히지 않도록, 2026-11-28)
 const STOPS_L=['#eef2f4','#c4dfe6','#7fbfd3','#3d93b7','#16608f','#0b2f4f'],STOPS_D=['#16232b','#173f55','#1f6585','#2f8db5','#4fb4d8','#8ad6ee'];
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-function col(t){const S=(dark()?STOPS_D:STOPS_L).map(hex);t=Math.max(0,Math.min(1,t))*(S.length-1);const i=Math.min(S.length-2,Math.floor(t)),f=t-i;return 'rgb('+S[i].map((v,k)=>Math.round(v+(S[i+1][k]-v)*f)).join(',')+')'}
+// 지도 모드 길 색: 가는 선은 밝기 차이만으로는 잘 안 갈려서 색상도 함께 돌린다.
+// 하위는 어두운 붉은색(2026-11-28 요청) → 자주 → 파랑 → 하늘 → 민트. 흰색까지는 가지 않게(지도 글자와 구분) 끝을 민트로 둔다
+const STOPS_PATH=['#8e1b26','#9a3352','#6b4f8f','#3f7cc2','#2db0d8','#6fdcc8','#bff4c4'];
+function ramp(stops,t){const S=stops.map(hex);t=Math.max(0,Math.min(1,t))*(S.length-1);const i=Math.min(S.length-2,Math.floor(t)),f=t-i;return 'rgb('+S[i].map((v,k)=>Math.round(v+(S[i+1][k]-v)*f)).join(',')+')'}
+const col=t=>ramp(dark()?STOPS_D:STOPS_L,t);
+const colPath=t=>ramp(STOPS_PATH,t);
+const modeCol=t=>st.mode==='map'?colPath(t):col(t);
 function pct(v){const idx=v.map((_,i)=>i).sort((a,b)=>v[a]-v[b]),r=new Array(v.length);idx.forEach((k,j)=>r[k]=v.length>1?j/(v.length-1):1);return r}
 function spear(a,b){const ra=pct(a),rb=pct(b),ma=mean(ra),mb=mean(rb);let n=0,x=0,y=0;for(let i=0;i<a.length;i++){const p=ra[i]-ma,q=rb[i]-mb;n+=p*q;x+=p*p;y+=q*q}return n/Math.sqrt(x*y)}
 // c[12..20] = 공통 기준 점수, c[21..29] = 권역 안 기준 점수, c[30] = 공원·광장·궁궐 비율(그만큼 CCTV 가중치 축소)
@@ -223,12 +249,77 @@ function hatchDefs(){   // SVG 렌더러 안에 빗금 패턴을 심는다(테�
   if(!hatchSvg)return;let d=hatchSvg.querySelector('defs');if(!d){d=document.createElementNS('http://www.w3.org/2000/svg','defs');hatchSvg.prepend(d)}
   const [bg,fg]=dark()?['#3a4148','#8a9097']:['#c9cdd1','#7c8288'];
   d.innerHTML='<pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="'+bg+'"/><line x1="0" y1="0" x2="0" y2="6" stroke="'+fg+'" stroke-width="3"/></pattern>'}
-const TILE_FILTER={light:'grayscale(1) brightness(1.06) contrast(.9)',dark:'grayscale(1) invert(1) brightness(.85) contrast(.9)'};
-const tint=()=>{map.getPane('tilePane').style.filter=TILE_FILTER[dark()?'dark':'light']};
+// 지도 모드는 배경을 더 어둡게 해 길 색이 도드라지게 한다
+const TILE_FILTER={light:'grayscale(1) brightness(1.06) contrast(.9)',dark:'grayscale(1) invert(1) brightness(.85) contrast(.9)',map:'grayscale(1) invert(1) brightness(.6) contrast(.85)'};
+const tint=()=>{map.getPane('tilePane').style.filter=TILE_FILTER[st.mode==='map'&&map.getZoom()>=HEAT_ZOOM?'map':dark()?'dark':'light']};
+
+// ---- 지도 모드: 걷는 길 그라데이션 (canvas 한 장에 색 구간별로 묶어 그린다) ----
+// walk.json 점마다 권역 격자 좌표(fi, fj)가 있어 칸 중심 점수(c.p)를 이중선형 보간한다 → 칸 경계에서 색이 이어진다
+const WALK_BINS=48,WALK_PAD=.25,HIT_PX=12,NO_SCORE=255;
+function cellAt(reg,fi,fj){return walk&&walk.idx[reg].get(Math.floor(fi)+','+Math.floor(fj))}
+function scoreAt(idx,fi,fj){   // 비어 있는 이웃 칸(제외 칸·권역 밖)은 빼고 남은 가중치로 나눈다
+  const u=fi-.5,v=fj-.5,i0=Math.floor(u),j0=Math.floor(v),fx=u-i0,fy=v-j0;let s=0,w=0;
+  for(const [di,dj,ww] of [[0,0,(1-fx)*(1-fy)],[1,0,fx*(1-fy)],[0,1,(1-fx)*fy],[1,1,fx*fy]]){
+    const c=idx.get((i0+di)+','+(j0+dj));if(c&&ww>0){s+=c.p*ww;w+=ww}}
+  return w>0?s/w:null}
+const WalkLayer=L.Layer.extend({
+  initialize(data){   // data.regions[r] = [[lat,lng,fi,fj,...], ...]
+    this.lines=[];
+    for(const [reg,ls] of Object.entries(data.regions))for(const a of ls){
+      let s=90,w=180,n=-90,e=-180;for(let k=0;k<a.length;k+=4){s=Math.min(s,a[k]);n=Math.max(n,a[k]);w=Math.min(w,a[k+1]);e=Math.max(e,a[k+1])}
+      this.lines.push({reg,a,bb:L.latLngBounds([s,w],[n,e]),bin:new Uint8Array(a.length/4-1)})}
+    this.idx={};for(const r of Object.keys(data.regions))this.idx[r]=new Map();
+    for(const c of cells)if(this.idx[c.reg])this.idx[c.reg].set(c.i+','+c.j,c);
+  },
+  recolor(){
+    for(const l of this.lines){const a=l.a,idx=this.idx[l.reg];let prev=scoreAt(idx,a[2],a[3]);
+      for(let k=4,q=0;k<a.length;k+=4,q++){const cur=scoreAt(idx,a[k+2],a[k+3]);
+        const v=prev==null?cur:cur==null?prev:(prev+cur)/2;
+        l.bin[q]=v==null?NO_SCORE:Math.min(WALK_BINS-1,Math.floor(v*WALK_BINS));prev=cur}}
+    if(this._map)this.redraw();
+  },
+  onAdd(m){
+    this.cv=L.DomUtil.create('canvas','',m.getPane('walk'));
+    m.on('moveend resize',this.redraw,this);m.on('zoomstart',this.hide,this);m.on('mousemove',this.hover,this);
+    this.redraw();
+  },
+  onRemove(m){
+    m.off('moveend resize',this.redraw,this);m.off('zoomstart',this.hide,this);m.off('mousemove',this.hover,this);
+    this.cv.remove();this.cv=null;this.hit=null;hideTip();
+  },
+  hide(){if(this.cv)this.cv.style.visibility='hidden';hideTip()},
+  redraw(){
+    const m=this._map,cv=this.cv;if(!m||!cv)return;
+    const size=m.getSize(),pad=size.multiplyBy(WALK_PAD).round(),full=size.add(pad.multiplyBy(2)),dpr=devicePixelRatio||1;
+    cv.width=full.x*dpr;cv.height=full.y*dpr;cv.style.width=full.x+'px';cv.style.height=full.y+'px';
+    L.DomUtil.setPosition(cv,m.containerPointToLayerPoint(pad.multiplyBy(-1)));
+    const bounds=L.latLngBounds(m.containerPointToLatLng(pad.multiplyBy(-1)),m.containerPointToLatLng(size.add(pad)));
+    const paths=Array.from({length:WALK_BINS+1},()=>new Path2D()),hit=new Map();
+    for(let li=0;li<this.lines.length;li++){const l=this.lines[li];if(!bounds.intersects(l.bb))continue;
+      const a=l.a;let px=null;
+      for(let k=0,q=-1;k<a.length;k+=4,q++){
+        const p=m.latLngToContainerPoint([a[k],a[k+1]]),x=p.x+pad.x,y=p.y+pad.y;
+        if(px){const P=paths[l.bin[q]===NO_SCORE?WALK_BINS:l.bin[q]];P.moveTo(px[0],px[1]);P.lineTo(x,y)}
+        px=[x,y];const hk=Math.floor(p.x/HIT_PX)+','+Math.floor(p.y/HIT_PX);if(!hit.has(hk))hit.set(hk,[]);hit.get(hk).push([p.x,p.y,li,k])}}
+    const g=cv.getContext('2d'),z=m.getZoom();g.setTransform(dpr,0,0,dpr,0,0);
+    g.lineCap='round';g.lineJoin='round';g.lineWidth=z>=16?4:z>=15?3:z>=14?2.2:1.5;
+    for(let b=0;b<=WALK_BINS;b++){g.strokeStyle=b===WALK_BINS?'#5a6168':colPath((b+.5)/WALK_BINS);g.stroke(paths[b])}
+    this.hit=hit;cv.style.visibility='';
+  },
+  hover(e){   // 커서 가까이(HIT_PX) 길이 있으면 그 점이 속한 칸 요약을 보여 준다
+    if(!this.hit)return;const p=e.containerPoint,gx=Math.floor(p.x/HIT_PX),gy=Math.floor(p.y/HIT_PX);let best=null,bd=HIT_PX;
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const h of this.hit.get((gx+dx)+','+(gy+dy))||[]){const d=Math.hypot(h[0]-p.x,h[1]-p.y);if(d<bd){bd=d;best=h}}
+    if(!best){hideTip();return}
+    const l=this.lines[best[2]],c=cellAt(l.reg,l.a[best[3]+2],l.a[best[3]+3]);
+    c?showTip(e,cellTip(c)):showTip(e,'점수 없는 칸(자동차전용도로) 위의 길');
+  }
+});
 const regionTip=r=>[RN[r],{sticky:true,direction:'top',offset:[0,-10],className:'rtip'}];
 function buildMap(){
   map=L.map('map',{zoomSnap:.25,minZoom:10,maxZoom:17,scrollWheelZoom:true});
   map.createPane('cells').style.zIndex=410;map.createPane('excl').style.zIndex=415;
+  const wp=map.createPane('walk');wp.style.zIndex=412;wp.style.pointerEvents='none';
+  if(WALK)walk=new WalkLayer(WALK);
   const lp=map.createPane('labels');lp.style.zIndex=450;lp.style.pointerEvents='none';
   const gu=L.featureGroup(GU.map(g=>L.polygon(g.rings.map(r=>r.map(([x,y])=>[y,x])),{color:'#8a949c',weight:1,opacity:.8,fill:false,interactive:false})));
   map.fitBounds(gu.getBounds(),{padding:[20,20]});   // 도형을 얹기 전에 화면 범위를 정해야 함(Leaflet 1.9.4)
@@ -256,11 +347,14 @@ function buildMap(){
 // 권역 선택: 권역 전체가 보이게 확대만 한다(다른 화면 전환 없음)
 // 화면이 낮아 권역 전체를 맞추면 히트맵 배율(HEAT_ZOOM)에 못 미칠 때는 히트맵이 보이는 배율까지는 확대한다
 function focusRegion(r){hideTip();const b=M.outline[r].getBounds(),z=Math.max(map.getBoundsZoom(b,false,L.point(120,120)),HEAT_ZOOM);map.setView(b.getCenter(),z,{animate:!calm()})}
-function paint(){for(const c of cells)c.poly.setStyle({fillColor:col(c.p)})}
-function sync(){   // 배율에 따라 히트맵·지명·권역 상자 모양을 바꾼다
-  const z=map.getZoom(),heat=z>=HEAT_ZOOM;
-  if(heat&&!map.hasLayer(M.cells)){M.cells.addTo(map);M.excl.addTo(map);const s=M.excl.getLayers()[0];if(s&&!hatchSvg)hatchSvg=s._renderer._container;hatchDefs()}
-  if(!heat&&map.hasLayer(M.cells)){map.removeLayer(M.cells);map.removeLayer(M.excl)}
+function paint(){for(const c of cells)c.poly.setStyle({fillColor:col(c.p)});if(walk)walk.recolor()}
+function sync(){   // 배율·보기 방식에 따라 히트맵(격자)·길(지도)·지명·권역 상자 모양을 바꾼다
+  const z=map.getZoom(),heat=z>=HEAT_ZOOM,grid=heat&&st.mode==='grid',paths=heat&&st.mode==='map'&&walk;
+  if(grid&&!map.hasLayer(M.cells)){M.cells.addTo(map);M.excl.addTo(map);const s=M.excl.getLayers()[0];if(s&&!hatchSvg)hatchSvg=s._renderer._container;hatchDefs()}
+  if(!grid&&map.hasLayer(M.cells)){map.removeLayer(M.cells);map.removeLayer(M.excl)}
+  if(paths&&!map.hasLayer(walk))walk.addTo(map);
+  if(!paths&&walk&&map.hasLayer(walk))map.removeLayer(walk);
+  tint();$('lgHatch').hidden=st.mode!=='grid';
   z>=PLACE_ZOOM?M.places.addTo(map):map.removeLayer(M.places);
   for(const r of REGIONS){const o=M.outline[r];
     // 히트맵이 보이면 상자는 점선 외곽만 남기고 클릭·라벨을 끈다(칸 위 마우스 요약과 겹치지 않게)
@@ -280,6 +374,7 @@ function wirePanels(){
   $('fabTune').onclick=()=>{const o=!isOpen('cardTune');setOpen('fabTune','cardTune',o);if(o)setOpen('fabInfo','cardInfo',false)};
   $('more').onclick=openSide;$('sideClose').onclick=closeSide;
   addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(isOpen('side'))closeSide();else{setOpen('fabInfo','cardInfo',false);setOpen('fabTune','cardTune',false)}});
+  $('mode').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled)setMode(b.dataset.m)};
   $('segLayer').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.layer=b.dataset.v;update()};
   [0,1,2].forEach(k=>$('w'+k).oninput=e=>{st.w[k]=+e.target.value;update()});
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{st.w=b.dataset.p.split(',').map(Number);[0,1,2].forEach(k=>$('w'+k).value=st.w[k]);update()});
@@ -307,17 +402,31 @@ function staticText(){   // 데이터가 바뀌어도 맞도록 수치는 데이
 function update(){
   compute();paint();sens();
   $('segLayer').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===st.layer)));
-  $('ramp').style.background='linear-gradient(90deg,'+[0,.2,.4,.6,.8,1].map(col).join(',')+')';
-  $('lgNote').textContent=layerName()+' 점수 · 권역 안 순위';
+  legend();
+}
+function legend(){
+  $('ramp').style.background='linear-gradient(90deg,'+[0,.2,.4,.6,.8,1].map(modeCol).join(',')+')';
+  $('lgNote').textContent=layerName()+' 점수 · 권역 안 순위'+(st.mode==='map'?' · 길 색은 주변 칸 점수를 이어 칠함':'');
+}
+function setMode(m){   // 주소에 ?mode=grid 로 남겨 공유·새로고침해도 같은 보기
+  if(!MODES.includes(m)||(m==='map'&&!walk))m='grid';
+  st.mode=m;
+  $('mode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===m)));
+  const u=new URL(location.href);m==='map'?u.searchParams.delete('mode'):u.searchParams.set('mode',m);history.replaceState(null,'',u);
+  hideTip();legend();if(map)sync();
 }
 const getJson=u=>fetch(u,{cache:'no-cache'}).then(   // 데이터를 다시 만들면 바로 반영되도록 매번 새 판인지 확인
   r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()});
-Promise.all(['data/grid.json','data/context.json','data/seoul_gu.json','data/inactive_regions.json'].map(getJson)).then(([g,c,gu,ina])=>{
-  D=g;ctxL=c;GU=gu;INACTIVE=ina;RN=g.meta.names;REGIONS=g.meta.region_order;cells=g.cells.map(r=>({reg:r[0],i:r[1],j:r[2],r}));
+// walk.json 이 없거나 깨져도 격자 모드로는 볼 수 있게 따로 받는다
+const walkJson=getJson('data/walk.json').catch(err=>{console.warn('walk.json 없음 → 격자 모드만',err);return null});
+Promise.all([...['data/grid.json','data/context.json','data/seoul_gu.json','data/inactive_regions.json'].map(getJson),walkJson]).then(([g,c,gu,ina,wk])=>{
+  D=g;ctxL=c;GU=gu;INACTIVE=ina;WALK=wk;
+  if(!wk){const b=$('mode').querySelector('[data-m=map]');b.disabled=true;b.title='보행 경로 자료를 불러오지 못했습니다'}
+  else if(wk.source==='seoul')$('srcWalk').textContent='보행 경로(지도 모드): 서울특별시 자치구별 도보 네트워크 공간정보';RN=g.meta.names;REGIONS=g.meta.region_order;cells=g.cells.map(r=>({reg:r[0],i:r[1],j:r[2],r}));
   const byKey=new Map(cells.map(c=>[c.reg+c.i+','+c.j,c]));
   for(const c of cells){c.nb=[];for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const q=byKey.get(c.reg+(c.i+di)+','+(c.j+dj));if(q)c.nb.push(q)}
     c.d0=doms(c.r,false);c.dc0=doms(c.r,true)}   // d0 = 칸 단위 권역 안 점수(RQ2·RQ3), dc0 = 칸 단위 공통 기준(RQ1)
-  buildMap();wirePanels();update();staticText();sync();
+  buildMap();wirePanels();update();staticText();setMode(st.mode);
 }).catch(err=>{console.error(err);const e=document.createElement('p');e.className='err';e.textContent='데이터나 지도 라이브러리를 불러오지 못했습니다. 인터넷 연결과 data 폴더를 확인해 주세요.';document.body.append(e)});
 }
 </script>
