@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>walkable-seoul · 걷기 좋은 동네 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Pacifico&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+/* 2차 개편(2026-11-28): 화면 전체가 지도. 왼쪽 위 로고, 오른쪽 위 B(점수 방식) → 더보기 사이드바, 오른쪽 아래 A(가중치)
+   설계: docs/superpowers/specs/2026-11-28-frontend-v2-design.md */
+:root{color-scheme:dark;   /* 2026-11-28: 다크 모드만 사용(히트맵 위 지도 글자가 잘 보이도록). light-dark()는 항상 두 번째 값 */
+  --bg:light-dark(#ffffff,#141a1f);--ink:light-dark(#14181c,#e9eef1);--mute:light-dark(#5b646c,#9aa6ae);
+  --line:light-dark(#dde3e7,#2a333b);--panel:light-dark(#f4f7f9,#1b232a);--glass:light-dark(rgba(255,255,255,.86),rgba(20,26,31,.86));
+  --acc:#ff4a1c;--deep:light-dark(#0b3a5c,#7cc4e0);--btn:light-dark(#e4e6ea,#2a333b);--btn-ink:#3d7cf0;   /* 로고 배경색과 통일 */
+  --shadow:0 6px 24px rgba(0,0,0,.18);--r:14px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:var(--panel)}
+/* 히트맵을 '스크린' 혼합으로 겹쳐 반전된 지도의 밝은 글자·도로선이 색 위로 비치게 한다(다크 모드에서 multiply에 해당) */
+.leaflet-cells-pane{mix-blend-mode:screen}
+.leaflet-container{font-family:"Noto Sans KR",system-ui,sans-serif}
+.leaflet-control-attribution{font-size:11px}
+.leaflet-interactive:focus{outline:none}
+.leaflet-interactive.inactive{cursor:default}
+.leaflet-top.leaflet-left{top:64px}
+
+.brand{position:fixed;top:14px;left:14px;z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:12px;background:var(--glass);box-shadow:0 2px 10px rgba(0,0,0,.12);text-decoration:none;color:var(--ink)}
+.brand svg{width:30px;height:30px;flex:none}
+.brand span{font:18px/1 Pacifico,cursive;letter-spacing:.2px;padding-bottom:3px}
+
+.fab{position:fixed;right:18px;z-index:1001;width:58px;height:58px;border-radius:50%;border:0;background:var(--btn);color:var(--btn-ink);display:grid;place-items:center;cursor:pointer;box-shadow:var(--shadow);transition:transform .15s}
+.fab:hover{transform:scale(1.06)}.fab:active{transform:scale(.96)}
+.fab[aria-expanded=true]{background:var(--btn-ink);color:#fff}
+.fab:focus-visible,button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.fab svg{width:30px;height:30px}
+#fabInfo{top:18px}#fabTune{bottom:30px}
+
+.card{position:fixed;right:18px;z-index:1000;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:18px 20px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 190px);overflow:auto}
+.card[hidden],.side[hidden]{display:none}
+#cardInfo{top:88px}#cardTune{bottom:100px}
+.card h2,.side h2{font-size:19px;line-height:1.3;margin:0 0 10px;text-wrap:balance}
+.side h3{font-size:16px;margin:22px 0 8px}
+p{margin:0 0 10px}
+.small{font-size:13px;color:var(--mute)}
+.dom{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:4px 10px;margin:10px 0;font-size:14px}
+.dom span{color:var(--mute)}
+.more{font:inherit;font-weight:700;margin-top:6px;border:0;background:var(--btn-ink);color:#fff;border-radius:10px;padding:0 16px;min-height:42px;cursor:pointer}
+
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:4px 0 14px}
+.seg button{flex:1;font:inherit;font-size:14px;min-height:40px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.lab{font-size:13px;color:var(--mute);margin:0}
+.row{display:grid;grid-template-columns:4.2em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}
+.row output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--btn-ink)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.btn{font:inherit;font-size:13px;min-height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--btn-ink)}
+
+.side{position:fixed;top:0;right:0;bottom:0;z-index:1002;width:min(460px,100vw);background:var(--bg);box-shadow:-8px 0 30px rgba(0,0,0,.2);overflow:auto;padding:22px 24px 40px;animation:slide .22s ease-out}
+@keyframes slide{from{transform:translateX(24px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.side{animation:none}.fab{transition:none}}
+.close{position:sticky;top:0;float:right;width:40px;height:40px;border-radius:50%;border:0;background:var(--btn);color:var(--ink);font-size:20px;cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
+.meter{height:9px;background:var(--line);border-radius:5px;overflow:hidden}.meter i{display:block;height:100%;background:var(--deep)}
+.mrow{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.mrow output{text-align:right;font-variant-numeric:tabular-nums}
+
+.legend{position:fixed;left:14px;bottom:26px;z-index:999;background:var(--glass);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.12);display:grid;gap:6px}
+.legend[hidden]{display:none}
+.legend .ramp{height:10px;width:160px;border-radius:3px}
+.legend .r{display:flex;align-items:center;gap:8px}
+.sw{width:18px;height:10px;border-radius:2px;display:inline-block}
+.hatch{background:repeating-linear-gradient(45deg,#7c8288 0 2px,#c9cdd1 2px 5px)}
+
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:7px;white-space:nowrap;display:none;z-index:1003}
+.rtip{background:var(--bg);color:var(--ink);border:1.5px solid var(--acc);border-radius:8px;padding:3px 9px;font-size:13px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.rtip::before,.itip::before{display:none}
+.itip{background:var(--bg);color:var(--mute);border:1.5px solid #8a9097;border-radius:8px;padding:3px 9px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.itip b{color:var(--ink)}
+.plab span{display:inline-block;font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;transform:translate(-50%,-50%);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
+.err{position:fixed;left:0;right:0;top:45%;text-align:center;z-index:1003;padding:0 20px}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="서울 걷기 좋은 동네 지도. 권역 상자를 누르면 확대되고, 확대하면 100m 칸 히트맵이 나옵니다."></div>
+
+<a class="brand" href="./" aria-label="walkable-seoul 처음으로">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3d7cf0"/>
+    <path d="M4.5 22.5v-7c0-.9.8-1.5 1.7-1.3l2.3.5 2.6-4.4c.3-.5.9-.7 1.4-.4l1.6.9c1 .6 2.2.6 3.2 0l.4-.2c.5-.3 1.1-.1 1.4.3l2.7 3.6c.7.9 1.7 1.5 2.8 1.6l1.3.1c1.1.1 1.9 1 1.9 2.1v4.2c0 .6-.4 1-1 1h-21.3c-.6 0-1-.4-1-1z" fill="#fff"/>
+    <path d="M4.5 20.6h23" stroke="#3d7cf0" stroke-width="1.3"/><path d="M13.6 13.4l1.4 1.6M16.3 13.1l1.4 1.6M18.9 13.8l1.2 1.4" stroke="#3d7cf0" stroke-width="1.2" stroke-linecap="round"/></svg>
+  <span>walkable-seoul</span>
+</a>
+
+<button class="fab" id="fabInfo" aria-expanded="false" aria-controls="cardInfo" aria-label="점수 산정 방식 보기">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+</button>
+<section class="card" id="cardInfo" hidden aria-labelledby="infoTitle">
+  <h2 id="infoTitle">점수는 이렇게 매겼어요</h2>
+  <p class="small">서울 <span id="nReg">네</span> 권역을 100m 칸으로 나누고, 칸마다 공공데이터 지표 9개로 세 영역 점수를 냈습니다.</p>
+  <div class="dom"><b>안전성</b><span>보도 폭 · CCTV · 보행 사고다발지</span><b>쾌적성</b><span>보행 혼잡도 · 가로수 · 녹지</span><b>흥미도</b><span>가게 밀도 · 업종 다양성 · 문화·여가</span></div>
+  <p class="small">지표는 0~1로 맞춰 영역마다 평균 내고, 세 영역을 가중 평균해 종합 점수를 냅니다. 색은 <b>권역 안 순위</b>(주변 1칸 평균)입니다. <span class="sw hatch" style="vertical-align:-1px"></span> 회색 빗금은 자동차전용도로만 지나 계산에서 뺀 칸입니다.</p>
+  <button class="more" id="more" aria-controls="side">더보기</button>
+</section>
+
+<aside class="side" id="side" hidden aria-labelledby="sideTitle">
+  <button class="close" id="sideClose" aria-label="닫기">×</button>
+  <h2 id="sideTitle">산출 방식과 정보 출처</h2>
+  <p class="small" id="sideLede"></p>
+  <h3>지표와 계산</h3>
+  <p class="small">지표마다 상·하위 5%를 잘라 0~1로 맞춘 뒤(권역 안 순위는 권역마다 따로) 영역별로 평균합니다. 지도 색은 주변 1칸까지(3×3) 평균한 점수이고, 연구문제 수치는 칸 하나 단위 점수입니다.</p>
+  <table><thead><tr><th>영역</th><th>지표</th><th>계산</th></tr></thead><tbody id="method"></tbody></table>
+  <h3>연구문제로 본 결과</h3>
+  <p class="lab">RQ1. 권역별 평균 (모든 권역 공통 기준, 가중치 균등)</p><div id="rq1"></div>
+  <p class="lab" style="margin-top:12px">RQ2. 세 영역 점수의 스피어만 상관 (음수면 한쪽이 높을 때 다른 쪽이 낮음)</p><div id="rq2"></div>
+  <p class="lab" style="margin-top:12px">RQ3. 지금 가중치와 균등 가중치의 순위 비교 (권역 안)</p><div id="rq3"></div>
+  <h3>정보 출처</h3>
+  <ul>
+    <li>보도 폭: 서울특별시 보도통계자료(2025)</li>
+    <li>CCTV: 행정안전부 CCTV정보 조회서비스</li>
+    <li>보행 사고다발지: 한국도로교통공단 교통사고다발지역 표준데이터(2020~2024)</li>
+    <li>보행량: 서울시 S-DoT 유동인구(2026.11.2~11.15)</li>
+    <li>가로수: 서울시 가로수 위치정보(2026)</li>
+    <li>업소: 소상공인시장진흥공단 상가(상권)정보(2026년 9월)</li>
+    <li>녹지·문화시설·궁궐 경계·도로 분류·구 경계·배경지도: © OpenStreetMap contributors (ODbL)</li>
+  </ul>
+  <p class="small">원자료는 게시하지 않고 100m 칸 집계값만 담았습니다.</p>
+  <h3>한계</h3>
+  <ul>
+    <li>지표 구성은 국토교통부 「보행교통 개선지표 수립 지침」과 보행 연구(5Ds, Walk Score)를 근거로 했지만, 점수가 실제 보행 만족도와 맞는지는 검증하지 않았습니다.</li>
+    <li>보도 폭은 서울시가 관리하는 간선도로에만 있어 골목만 있는 칸은 2.0m로 가정했습니다.</li>
+    <li>공원·광장·궁궐은 면적 비율만큼 보도 폭·혼잡도·가로수·CCTV를 보정했습니다. 궁궐은 관람시간과 입장료가 있습니다.</li>
+    <li>자동차전용도로는 OpenStreetMap에서 <code>trunk</code>로 분류된 도로로 판단해 그 도로만 지나는 칸을 뺐습니다(<span id="nExcl"></span>). OSM에 따로 그려지지 않은 하부 보행 통로는 반영되지 않습니다.</li>
+    <li>지도 색은 주변 1칸 평균이라 한두 칸만 낮은 곳(사고다발지 골목 등)은 흐려지고, 공원·궁 담장 바깥은 실제보다 높게 보일 수 있습니다.</li>
+    <li>보행량 센서가 적어(<span id="nSensor"></span>) 칸별 보행량은 거리 가중 보간값입니다.</li>
+    <li>사고다발지·CCTV·가로수는 칸의 절반 이상이 0입니다.</li>
+    <li>문화·여가 지표는 극장·유적·박물관 중심이라 팝업·플래그십 스토어 같은 볼거리는 업소 1곳으로만 셉니다.</li>
+  </ul>
+  <p class="small">동아대학교 미디어커뮤니케이션학과 이재민 · 빅데이터의 이해 2026 기말 프로젝트</p>
+</aside>
+
+<button class="fab" id="fabTune" aria-expanded="false" aria-controls="cardTune" aria-label="가중치 조절">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="8" r="2.6" fill="var(--btn)" stroke="currentColor" stroke-width="2"/><circle cx="15" cy="16" r="2.6" fill="var(--btn)" stroke="currentColor" stroke-width="2"/></svg>
+</button>
+<section class="card" id="cardTune" hidden aria-labelledby="tuneTitle">
+  <h2 id="tuneTitle">무엇을 더 중요하게 볼까요</h2>
+  <p class="lab">지도에 칠할 점수</p>
+  <div class="seg" id="segLayer"><button data-v="total">종합</button><button data-v="0">안전성</button><button data-v="1">쾌적성</button><button data-v="2">흥미도</button></div>
+  <p class="lab">종합 점수 가중치</p>
+  <div class="row"><label for="w0">안전성</label><input type="range" id="w0" min="0" max="100" value="50"><output id="o0"></output></div>
+  <div class="row"><label for="w1">쾌적성</label><input type="range" id="w1" min="0" max="100" value="50"><output id="o1"></output></div>
+  <div class="row"><label for="w2">흥미도</label><input type="range" id="w2" min="0" max="100" value="50"><output id="o2"></output></div>
+  <div class="btns"><button class="btn" data-p="50,50,50">균등</button><button class="btn" data-p="80,30,30">안전 중시</button><button class="btn" data-p="30,80,30">쾌적 중시</button><button class="btn" data-p="30,30,80">흥미 중시</button></div>
+  <p class="small" id="sens" style="margin:10px 0 0"></p>
+</section>
+
+<div class="legend" id="legend" hidden>
+  <div class="r"><span>하위</span><span class="ramp" id="ramp"></span><span>상위</span></div>
+  <div class="r"><span class="sw hatch"></span>계산 제외(자동차전용도로)</div>
+  <div class="small" id="lgNote"></div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+{
+const IND=[['안전성','보도 폭','칸 안 간선도로의 평균 보도 폭 ÷ 6.4m(1점 상한). 골목은 2.0m 가정, 공원·광장·궁궐은 만점'],
+['안전성','CCTV','칸 안 설치 지점 수(교통단속용 제외)'],
+['안전성','보행 사고다발지','칸과 겹치는 보행노인·어린이·스쿨존 다발지 수. 적을수록 좋음'],
+['쾌적성','보행 혼잡도','낮 7~22시 평균 보행량(센서 보간) ÷ 보도 폭. 낮을수록 좋음'],
+['쾌적성','가로수','칸 안 가로수 수(공원 부분은 녹지 점수로 대체)'],
+['쾌적성','녹지','칸 중심 반경 200m 안 공원·녹지(궁궐 포함) 면적 비율'],
+['흥미도','가게 밀도','반경 400m 안 음식·소매·예술 업소 수(멀수록 적게 셈)'],
+['흥미도','업종 다양성','같은 업소들의 소분류 엔트로피'],
+['흥미도','문화·여가','반경 400m 안 박물관·갤러리·극장·유적·서점 등']];
+const DOM=['안전성','쾌적성','흥미도'];let RN={},REGIONS=[];   // 권역 목록·이름은 grid.json meta에서 읽는다(종로·중구 3분할 → A1·A2·A3·B)
+const HEAT_ZOOM=13,PLACE_ZOOM=14,ACC='#ff4a1c';
+const st={layer:'total',w:[50,50,50]};
+let D,cells=[],ctxL={},GU=[],INACTIVE=[],map,hatchSvg=null;
+const M={cells:L.layerGroup(),excl:L.layerGroup(),places:L.layerGroup(),outline:{}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dark=()=>true;   // 다크 모드 고정(2026-11-28)
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fmt=(v,d=2)=>v==null?'—':Number(v).toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d});
+const mean=a=>a.reduce((s,v)=>s+v,0)/(a.length||1);
+const byReg=r=>cells.filter(c=>c.reg===r);
+
+// ---- 점수 (1차 페이지와 같은 계산) ----
+// 다크 색 단계는 흰색까지 가지 않게 끝을 밝은 하늘색으로(스크린 혼합 때 지도 글자가 묻히지 않도록, 2026-11-28)
+const STOPS_L=['#eef2f4','#c4dfe6','#7fbfd3','#3d93b7','#16608f','#0b2f4f'],STOPS_D=['#16232b','#173f55','#1f6585','#2f8db5','#4fb4d8','#8ad6ee'];
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function col(t){const S=(dark()?STOPS_D:STOPS_L).map(hex);t=Math.max(0,Math.min(1,t))*(S.length-1);const i=Math.min(S.length-2,Math.floor(t)),f=t-i;return 'rgb('+S[i].map((v,k)=>Math.round(v+(S[i+1][k]-v)*f)).join(',')+')'}
+function pct(v){const idx=v.map((_,i)=>i).sort((a,b)=>v[a]-v[b]),r=new Array(v.length);idx.forEach((k,j)=>r[k]=v.length>1?j/(v.length-1):1);return r}
+function spear(a,b){const ra=pct(a),rb=pct(b),ma=mean(ra),mb=mean(rb);let n=0,x=0,y=0;for(let i=0;i<a.length;i++){const p=ra[i]-ma,q=rb[i]-mb;n+=p*q;x+=p*p;y+=q*q}return n/Math.sqrt(x*y)}
+// c[12..20] = 공통 기준 점수, c[21..29] = 권역 안 기준 점수, c[30] = 공원·광장·궁궐 비율(그만큼 CCTV 가중치 축소)
+function doms(c,common){const o=common?12:21,wc=1-(c[30]||0);return [(c[o]+wc*c[o+1]+c[o+2])/(2+wc),mean([3,4,5].map(k=>c[o+k])),mean([6,7,8].map(k=>c[o+k]))]}
+function tot(ds,w){const ww=w[0]+w[1]+w[2]?w:[1,1,1];return (ds[0]*ww[0]+ds[1]*ww[1]+ds[2]*ww[2])/(ww[0]+ww[1]+ww[2])}
+function compute(){   // 지도용: 주변 1칸(3×3) 평균 → 권역 안 백분위로 색칠
+  for(const c of cells){c.d=[0,1,2].map(i=>mean(c.nb.map(q=>q.d0[i])));c.t=tot(c.d,st.w)}
+  const key=c=>st.layer==='total'?c.t:c.d[+st.layer];
+  for(const r of REGIONS){const g=byReg(r),p=pct(g.map(key));g.forEach((c,i)=>c.p=p[i])}
+}
+const layerName=()=>st.layer==='total'?'종합':DOM[+st.layer];
+function near(c){if(c.r[31])return c.r[31]+' 안';let b=null,bd=1e9;for(const [n,x,y] of ctxL[c.reg].places){const d=Math.hypot(x-c.i*100-50,y-c.j*100-50);if(d<bd){bd=d;b=n}}return bd<150?b+' 바로 옆':b+'에서 약 '+Math.round(bd/50)*50+'m'}
+function cellTip(c){const v=st.layer==='total'?c.t:c.d[+st.layer];return near(c)+' · '+layerName()+' '+fmt(v)+' · '+RN[c.reg]+' 상위 '+Math.max(1,Math.round((1-c.p)*100))+'%'+(c.r[31]?' · 관람시간·입장료 있음':'')}
+
+// ---- 지도 ----
+const tip=$('tip');
+function showTip(e,text){const p=e.originalEvent;tip.textContent=text;tip.style.display='block';
+  tip.style.left=Math.max(6,Math.min(p.clientX+14,innerWidth-tip.offsetWidth-6))+'px';tip.style.top=Math.min(p.clientY+14,innerHeight-tip.offsetHeight-6)+'px'}
+const hideTip=()=>{tip.style.display='none'};
+function corner(r,i,j){const R=D.meta.regions[r],k=(j*(R.w+1)+i)*2;return [R.corners[k+1],R.corners[k]]}
+const quad=(r,i,j)=>[corner(r,i,j),corner(r,i+1,j),corner(r,i+1,j+1),corner(r,i,j+1)];
+function hatchDefs(){   // SVG 렌더러 안에 빗금 패턴을 심는다(테마가 바뀌면 색만 다시)
+  if(!hatchSvg)return;let d=hatchSvg.querySelector('defs');if(!d){d=document.createElementNS('http://www.w3.org/2000/svg','defs');hatchSvg.prepend(d)}
+  const [bg,fg]=dark()?['#3a4148','#8a9097']:['#c9cdd1','#7c8288'];
+  d.innerHTML='<pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="'+bg+'"/><line x1="0" y1="0" x2="0" y2="6" stroke="'+fg+'" stroke-width="3"/></pattern>'}
+const TILE_FILTER={light:'grayscale(1) brightness(1.06) contrast(.9)',dark:'grayscale(1) invert(1) brightness(.85) contrast(.9)'};
+const tint=()=>{map.getPane('tilePane').style.filter=TILE_FILTER[dark()?'dark':'light']};
+const regionTip=r=>[RN[r],{sticky:true,direction:'top',offset:[0,-10],className:'rtip'}];
+function buildMap(){
+  map=L.map('map',{zoomSnap:.25,minZoom:10,maxZoom:17,scrollWheelZoom:true});
+  map.createPane('cells').style.zIndex=410;map.createPane('excl').style.zIndex=415;
+  const lp=map.createPane('labels');lp.style.zIndex=450;lp.style.pointerEvents='none';
+  const gu=L.featureGroup(GU.map(g=>L.polygon(g.rings.map(r=>r.map(([x,y])=>[y,x])),{color:'#8a949c',weight:1,opacity:.8,fill:false,interactive:false})));
+  map.fitBounds(gu.getBounds(),{padding:[20,20]});   // 도형을 얹기 전에 화면 범위를 정해야 함(Leaflet 1.9.4)
+  // 배경: OSM 기본 타일 + 흑백 필터. CARTO는 API 키 필요, Esri Light Gray는 서울 zoom 14 이상 데이터 없음(2026-11-28 확인)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'배경지도·구 경계 &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+  tint();gu.addTo(map);
+  const canv=L.canvas({pane:'cells',padding:.3}),svg=L.svg({pane:'excl'});
+  for(const c of cells){
+    c.poly=L.polygon(quad(c.reg,c.i,c.j),{renderer:canv,stroke:false,fillOpacity:.9,fillColor:'#ccc'});
+    c.poly.on('mousemove',e=>showTip(e,cellTip(c)));c.poly.on('mouseout',hideTip);M.cells.addLayer(c.poly)}
+  for(const [r,i,j] of D.meta.excluded){
+    const p=L.polygon(quad(r,i,j),{renderer:svg,color:'#7c8288',weight:.5,opacity:.6,fillColor:'url(#hatch)',fillOpacity:1});
+    p.on('mousemove',e=>showTip(e,'계산 제외 · 자동차전용도로만 지나는 칸'));p.on('mouseout',hideTip);M.excl.addLayer(p)}
+  const placed=new Set();   // 분할 권역은 같은 지명 목록을 공유하므로 라벨은 한 번만
+  for(const r of REGIONS){
+    for(const [n,,,la,lo] of ctxL[r].places)if(!placed.has(n)&&placed.add(n))M.places.addLayer(L.marker([la,lo],{pane:'labels',interactive:false,keyboard:false,icon:L.divIcon({className:'plab',html:'<span>'+esc(n)+'</span>',iconSize:[0,0]})}));
+    const o=L.polygon(D.meta.regions[r].outline,{color:ACC,weight:2.5,fillColor:ACC,fillOpacity:.16});
+    o.bindTooltip(...regionTip(r));o.on('click',()=>focusRegion(r));M.outline[r]=o.addTo(map)}
+  // 분석하지 않은 권역: 회색 상자, 호버 때 이름만(누를 수 없음, 격자 없음)
+  for(const z of INACTIVE){const [w,s,e,n]=z.bbox;
+    L.rectangle([[s,w],[n,e]],{color:'#8a9097',weight:1.5,dashArray:'4 4',fillColor:'#8a9097',fillOpacity:.22,bubblingMouseEvents:false,className:'inactive'})
+      .bindTooltip('<b>'+esc(z.name)+'</b> · '+esc(z.note)+' · 분석하지 않은 권역',{sticky:true,direction:'top',offset:[0,-10],className:'itip'}).addTo(map)}
+  map.on('zoomend',sync);map.on('mouseout',hideTip);map.on('movestart',hideTip);
+}
+// 권역 선택: 권역 전체가 보이게 확대만 한다(다른 화면 전환 없음)
+// 화면이 낮아 권역 전체를 맞추면 히트맵 배율(HEAT_ZOOM)에 못 미칠 때는 히트맵이 보이는 배율까지는 확대한다
+function focusRegion(r){hideTip();const b=M.outline[r].getBounds(),z=Math.max(map.getBoundsZoom(b,false,L.point(120,120)),HEAT_ZOOM);map.setView(b.getCenter(),z,{animate:!calm()})}
+function paint(){for(const c of cells)c.poly.setStyle({fillColor:col(c.p)})}
+function sync(){   // 배율에 따라 히트맵·지명·권역 상자 모양을 바꾼다
+  const z=map.getZoom(),heat=z>=HEAT_ZOOM;
+  if(heat&&!map.hasLayer(M.cells)){M.cells.addTo(map);M.excl.addTo(map);const s=M.excl.getLayers()[0];if(s&&!hatchSvg)hatchSvg=s._renderer._container;hatchDefs()}
+  if(!heat&&map.hasLayer(M.cells)){map.removeLayer(M.cells);map.removeLayer(M.excl)}
+  z>=PLACE_ZOOM?M.places.addTo(map):map.removeLayer(M.places);
+  for(const r of REGIONS){const o=M.outline[r];
+    // 히트맵이 보이면 상자는 점선 외곽만 남기고 클릭·라벨을 끈다(칸 위 마우스 요약과 겹치지 않게)
+    o.setStyle(heat?{fillOpacity:0,weight:1.5,dashArray:'6 6'}:{fillOpacity:.16,weight:2.5,dashArray:null});
+    if(heat&&o.getTooltip())o.unbindTooltip();if(!heat&&!o.getTooltip())o.bindTooltip(...regionTip(r))}
+  $('legend').hidden=!heat;
+}
+
+// ---- 패널 ----
+function setOpen(fab,panel,open){$(fab).setAttribute('aria-expanded',String(open));$(panel).hidden=!open}
+const isOpen=id=>!$(id).hidden;
+function openSide(){setOpen('fabInfo','cardInfo',false);$('side').hidden=false;$('sideClose').focus()}
+function closeSide(){$('side').hidden=true;$('fabInfo').focus()}
+function wirePanels(){
+  // 두 카드는 낮은 화면에서 겹치므로 하나를 열면 다른 하나는 닫는다
+  $('fabInfo').onclick=()=>{const o=!isOpen('cardInfo');setOpen('fabInfo','cardInfo',o);if(o){$('side').hidden=true;setOpen('fabTune','cardTune',false)}};
+  $('fabTune').onclick=()=>{const o=!isOpen('cardTune');setOpen('fabTune','cardTune',o);if(o)setOpen('fabInfo','cardInfo',false)};
+  $('more').onclick=openSide;$('sideClose').onclick=closeSide;
+  addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(isOpen('side'))closeSide();else{setOpen('fabInfo','cardInfo',false);setOpen('fabTune','cardTune',false)}});
+  $('segLayer').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.layer=b.dataset.v;update()};
+  [0,1,2].forEach(k=>$('w'+k).oninput=e=>{st.w[k]=+e.target.value;update()});
+  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{st.w=b.dataset.p.split(',').map(Number);[0,1,2].forEach(k=>$('w'+k).value=st.w[k]);update()});
+}
+function sens(){   // RQ3: 지금 가중치와 균등 가중치의 권역 안 순위 비교(칸 단위 점수)
+  const out=REGIONS.map(r=>{const g=byReg(r),a=g.map(c=>tot(c.d0,st.w)),b=g.map(c=>tot(c.d0,[1,1,1])),n=Math.ceil(g.length*.1);
+    const ta=new Set([...g.keys()].sort((i,j)=>a[j]-a[i]).slice(0,n)),tb=[...g.keys()].sort((i,j)=>b[j]-b[i]).slice(0,n);
+    return {r,rho:spear(a,b),ov:tb.filter(i=>ta.has(i)).length/n}});
+  const w=st.w,s=w[0]+w[1]+w[2]||1;[0,1,2].forEach(k=>$('o'+k).textContent=Math.round(w[k]/s*100)+'%');
+  $('sens').textContent='균등 가중치와 비교하면 상위 10% 칸이 '+out.map(o=>RN[o.r]+' '+Math.round(o.ov*100)+'%').join(', ')+' 그대로 남습니다.';
+  $('rq3').innerHTML='<table><thead><tr><th>권역</th><th class="n">순위 상관</th><th class="n">상위 10% 유지</th></tr></thead><tbody>'+out.map(o=>'<tr><td>'+RN[o.r]+'</td><td class="n">'+fmt(o.rho)+'</td><td class="n">'+Math.round(o.ov*100)+'%</td></tr>').join('')+'</tbody></table>';
+}
+function staticText(){   // 데이터가 바뀌어도 맞도록 수치는 데이터에서 읽는다
+  const S=D.meta.summary,nx=S.n_excluded||{};
+  $('sideLede').textContent=REGIONS.map(r=>RN[r]+' '+S.n_cells[r].toLocaleString()+'칸').join(', ')+'(100m × 100m)을 계산했습니다.';
+  $('nExcl').textContent=REGIONS.filter(r=>nx[r]).map(r=>RN[r]+' '+nx[r]+'칸').join(', ')||'없음';
+  $('nSensor').textContent=Object.entries(S.sensors).map(([r,n])=>RN[r]+' '+n+'개').join(', ');
+  $('nReg').textContent=REGIONS.length+'개';
+  $('method').innerHTML=IND.map(m=>'<tr><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>').join('');
+  const rows=REGIONS.map(r=>{const g=byReg(r);return [r,...[0,1,2].map(k=>mean(g.map(c=>c.dc0[k]))),mean(g.map(c=>tot(c.dc0,[1,1,1])))]});
+  $('rq1').innerHTML='<table><thead><tr><th>권역</th>'+['안전성','쾌적성','흥미도','종합'].map(d=>'<th class="n">'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr><td>'+RN[r[0]]+'</td>'+r.slice(1).map((v,k)=>'<td class="n"'+(k===3?' style="font-weight:700"':'')+'>'+fmt(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+  const pr=[[0,1,'안전–쾌적'],[0,2,'안전–흥미'],[1,2,'쾌적–흥미']];
+  $('rq2').innerHTML='<table><thead><tr><th>짝</th>'+REGIONS.map(r=>'<th class="n">'+RN[r]+'</th>').join('')+'</tr></thead><tbody>'+pr.map(([a,b,n])=>'<tr><td>'+n+'</td>'+REGIONS.map(r=>{const g=byReg(r),s=spear(g.map(c=>c.d0[a]),g.map(c=>c.d0[b]));return '<td class="n" style="'+(s<0?'color:var(--acc);font-weight:700':'')+'">'+fmt(s)+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>';
+}
+function update(){
+  compute();paint();sens();
+  $('segLayer').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===st.layer)));
+  $('ramp').style.background='linear-gradient(90deg,'+[0,.2,.4,.6,.8,1].map(col).join(',')+')';
+  $('lgNote').textContent=layerName()+' 점수 · 권역 안 순위';
+}
+const getJson=u=>fetch(u,{cache:'no-cache'}).then(   // 데이터를 다시 만들면 바로 반영되도록 매번 새 판인지 확인
+  r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()});
+Promise.all(['data/grid.json','data/context.json','data/seoul_gu.json','data/inactive_regions.json'].map(getJson)).then(([g,c,gu,ina])=>{
+  D=g;ctxL=c;GU=gu;INACTIVE=ina;RN=g.meta.names;REGIONS=g.meta.region_order;cells=g.cells.map(r=>({reg:r[0],i:r[1],j:r[2],r}));
+  const byKey=new Map(cells.map(c=>[c.reg+c.i+','+c.j,c]));
+  for(const c of cells){c.nb=[];for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const q=byKey.get(c.reg+(c.i+di)+','+(c.j+dj));if(q)c.nb.push(q)}
+    c.d0=doms(c.r,false);c.dc0=doms(c.r,true)}   // d0 = 칸 단위 권역 안 점수(RQ2·RQ3), dc0 = 칸 단위 공통 기준(RQ1)
+  buildMap();wirePanels();update();staticText();sync();
+}).catch(err=>{console.error(err);const e=document.createElement('p');e.className='err';e.textContent='데이터나 지도 라이브러리를 불러오지 못했습니다. 인터넷 연결과 data 폴더를 확인해 주세요.';document.body.append(e)});
+}
+</script>
+</body>
+</html>
