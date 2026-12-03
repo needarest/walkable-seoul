@@ -99,6 +99,39 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
 .mode svg{width:16px;height:16px;flex:none}
 @media (max-width:560px){.mode{top:62px}}
 .leaflet-walk-pane canvas{position:absolute;left:0;top:0;pointer-events:none}
+
+/* 모바일(2026-12-03): 카드가 지도를 덜 가리도록 버튼·카드·조절 요소를 줄인다 */
+@media (max-width:560px){
+  .fab{width:46px;height:46px;right:12px}
+  .fab svg{width:24px;height:24px}
+  #fabInfo{top:12px}#fabTune{bottom:22px}
+  .card{right:12px;width:min(280px,calc(100vw - 24px));max-height:calc(100vh - 150px);padding:10px 12px;border-radius:12px}
+  #cardInfo{top:112px}   /* 모바일에서 보기 방식 버튼(top 62px) 아래로 */
+  .card h2{font-size:15px;margin:0 0 6px}
+  .card p,.card .small{font-size:12px;line-height:1.45;margin-bottom:6px}
+  .card .dom{font-size:12px;margin:6px 0;gap:2px 8px}
+  .more{min-height:34px;font-size:13px;padding:0 12px;margin-top:2px}
+  .legend{left:10px;bottom:18px;padding:6px 9px;font-size:11px}
+  .legend .ramp{width:110px}
+
+  /* 가중치 조작부(2026-12-03): 카드·제목·설명·프리셋 없이 화면 맨 아래에 지표 버튼 줄 + 굵은 가중치 바 3개 */
+  #cardTune{left:10px;right:10px;bottom:12px;width:auto;max-height:none;overflow:visible;padding:0;background:none;box-shadow:none;border-radius:0}
+  #tuneTitle,#cardTune .lab,#cardTune .btns{display:none}
+  #cardTune .seg{gap:4px;margin:0 0 6px;padding:3px;border:0;border-radius:11px;background:var(--glass)}
+  #cardTune .seg button{font-size:12px;min-height:30px;border-radius:8px;color:var(--mute)}
+  #cardTune .seg button[aria-pressed=true]{background:var(--btn-ink);color:#fff;font-weight:700}
+  #cardTune .row{position:relative;display:block;height:34px;margin-top:3px}
+  #cardTune .row label,#cardTune .row output{position:absolute;top:0;z-index:1;line-height:34px;font-size:13px;color:#fff;pointer-events:none}
+  #cardTune .row label{left:12px;font-weight:700}#cardTune .row output{right:12px}
+  #cardTune input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:34px;margin:0;border-radius:9px;cursor:ew-resize;
+    background:linear-gradient(90deg,rgba(61,124,240,.88) var(--v,50%),var(--glass) var(--v,50%))}
+  #cardTune input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:4px;height:34px;border-radius:2px;background:rgba(255,255,255,.75)}
+  #cardTune input[type=range]::-moz-range-thumb{width:4px;height:34px;border:0;border-radius:2px;background:rgba(255,255,255,.75)}
+  #cardTune input[type=range]::-moz-range-track{background:transparent}
+  /* 조작부가 열리면 조절 버튼과 범례를 그 위로 올린다(조작부 높이 ≈ 153px) */
+  #fabTune[aria-expanded=true]{bottom:176px}
+  body:has(#cardTune:not([hidden])) .legend{bottom:176px}
+}
 </style>
 </head>
 <body>
@@ -134,12 +167,8 @@ ul{margin:0 0 10px;padding-left:1.2em}li{margin:4px 0;font-size:14px}
   <h2 id="sideTitle">산출 방식과 정보 출처</h2>
   <p class="small" id="sideLede"></p>
   <h3>지표와 계산</h3>
-  <p class="small">지표마다 상·하위 5%를 잘라 0~1로 맞춘 뒤(권역 안 순위는 권역마다 따로) 영역별로 평균합니다. 지도 색은 주변 1칸까지(3×3) 평균한 점수이고, 연구문제 수치는 칸 하나 단위 점수입니다.</p>
+  <p class="small">지표마다 상·하위 5%를 잘라 0~1로 맞춘 뒤(권역 안 순위는 권역마다 따로) 영역별로 평균합니다. 지도 색은 주변 1칸까지(3×3) 평균한 점수입니다.</p>
   <table><thead><tr><th>영역</th><th>지표</th><th>계산</th></tr></thead><tbody id="method"></tbody></table>
-  <h3>연구문제로 본 결과</h3>
-  <p class="lab">RQ1. 권역별 평균 (모든 권역 공통 기준, 가중치 균등)</p><div id="rq1"></div>
-  <p class="lab" style="margin-top:12px">RQ2. 세 영역 점수의 스피어만 상관 (음수면 한쪽이 높을 때 다른 쪽이 낮음)</p><div id="rq2"></div>
-  <p class="lab" style="margin-top:12px">RQ3. 지금 가중치와 균등 가중치의 순위 비교 (권역 안)</p><div id="rq3"></div>
   <h3>정보 출처</h3>
   <ul>
     <li>보도 폭: 서울특별시 보도통계자료(2025)</li>
@@ -223,7 +252,6 @@ const col=t=>ramp(dark()?STOPS_D:STOPS_L,t);
 const colPath=t=>ramp(STOPS_PATH,t);
 const modeCol=t=>st.mode==='map'?colPath(t):col(t);
 function pct(v){const idx=v.map((_,i)=>i).sort((a,b)=>v[a]-v[b]),r=new Array(v.length);idx.forEach((k,j)=>r[k]=v.length>1?j/(v.length-1):1);return r}
-function spear(a,b){const ra=pct(a),rb=pct(b),ma=mean(ra),mb=mean(rb);let n=0,x=0,y=0;for(let i=0;i<a.length;i++){const p=ra[i]-ma,q=rb[i]-mb;n+=p*q;x+=p*p;y+=q*q}return n/Math.sqrt(x*y)}
 // c[12..20] = 공통 기준 점수, c[21..29] = 권역 안 기준 점수, c[30] = 공원·광장·궁궐 비율(그만큼 CCTV 가중치 축소)
 function doms(c,common){const o=common?12:21,wc=1-(c[30]||0);return [(c[o]+wc*c[o+1]+c[o+2])/(2+wc),mean([3,4,5].map(k=>c[o+k])),mean([6,7,8].map(k=>c[o+k]))]}
 function tot(ds,w){const ww=w[0]+w[1]+w[2]?w:[1,1,1];return (ds[0]*ww[0]+ds[1]*ww[1]+ds[2]*ww[2])/(ww[0]+ww[1]+ww[2])}
@@ -378,12 +406,9 @@ function wirePanels(){
   [0,1,2].forEach(k=>$('w'+k).oninput=e=>{st.w[k]=+e.target.value;st.layer='total';update()});
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{st.w=b.dataset.p.split(',').map(Number);[0,1,2].forEach(k=>$('w'+k).value=st.w[k]);st.layer='total';update()});
 }
-function sens(){   // RQ3: 지금 가중치와 균등 가중치의 권역 안 순위 비교(칸 단위 점수)
-  const out=REGIONS.map(r=>{const g=byReg(r),a=g.map(c=>tot(c.d0,st.w)),b=g.map(c=>tot(c.d0,[1,1,1])),n=Math.ceil(g.length*.1);
-    const ta=new Set([...g.keys()].sort((i,j)=>a[j]-a[i]).slice(0,n)),tb=[...g.keys()].sort((i,j)=>b[j]-b[i]).slice(0,n);
-    return {r,rho:spear(a,b),ov:tb.filter(i=>ta.has(i)).length/n}});
-  const w=st.w,s=w[0]+w[1]+w[2]||1;[0,1,2].forEach(k=>$('o'+k).textContent=Math.round(w[k]/s*100)+'%');
-  $('rq3').innerHTML='<table><thead><tr><th>권역</th><th class="n">순위 상관</th><th class="n">상위 10% 유지</th></tr></thead><tbody>'+out.map(o=>'<tr><td>'+RN[o.r]+'</td><td class="n">'+fmt(o.rho)+'</td><td class="n">'+Math.round(o.ov*100)+'%</td></tr>').join('')+'</tbody></table>';
+function weightLabels(){   // 가중치 슬라이더 옆 비율(%) 표시
+  const w=st.w,s=w[0]+w[1]+w[2]||1;
+  [0,1,2].forEach(k=>{$('o'+k).textContent=Math.round(w[k]/s*100)+'%';$('w'+k).style.setProperty('--v',w[k]+'%')});   // --v: 모바일 굵은 바 채움 길이
 }
 function staticText(){   // 데이터가 바뀌어도 맞도록 수치는 데이터에서 읽는다
   const S=D.meta.summary,nx=S.n_excluded||{};
@@ -392,13 +417,9 @@ function staticText(){   // 데이터가 바뀌어도 맞도록 수치는 데이
   $('nSensor').textContent=Object.entries(S.sensors).map(([r,n])=>RN[r]+' '+n+'개').join(', ');
   $('nReg').textContent=REGIONS.length+'개';
   $('method').innerHTML=IND.map(m=>'<tr><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>').join('');
-  const rows=REGIONS.map(r=>{const g=byReg(r);return [r,...[0,1,2].map(k=>mean(g.map(c=>c.dc0[k]))),mean(g.map(c=>tot(c.dc0,[1,1,1])))]});
-  $('rq1').innerHTML='<table><thead><tr><th>권역</th>'+['안전성','쾌적성','흥미도','종합'].map(d=>'<th class="n">'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr><td>'+RN[r[0]]+'</td>'+r.slice(1).map((v,k)=>'<td class="n"'+(k===3?' style="font-weight:700"':'')+'>'+fmt(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
-  const pr=[[0,1,'안전–쾌적'],[0,2,'안전–흥미'],[1,2,'쾌적–흥미']];
-  $('rq2').innerHTML='<table><thead><tr><th>짝</th>'+REGIONS.map(r=>'<th class="n">'+RN[r]+'</th>').join('')+'</tr></thead><tbody>'+pr.map(([a,b,n])=>'<tr><td>'+n+'</td>'+REGIONS.map(r=>{const g=byReg(r),s=spear(g.map(c=>c.d0[a]),g.map(c=>c.d0[b]));return '<td class="n" style="'+(s<0?'color:var(--acc);font-weight:700':'')+'">'+fmt(s)+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>';
 }
 function update(){
-  compute();paint();sens();
+  compute();paint();weightLabels();
   $('segLayer').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===st.layer)));
   legend();
 }
@@ -421,7 +442,7 @@ Promise.all([...['data/grid.json','data/context.json','data/seoul_gu.json','data
   else if(wk.source==='seoul')$('srcWalk').textContent='보행 경로(지도 모드): 서울특별시 자치구별 도보 네트워크 공간정보';RN=g.meta.names;REGIONS=g.meta.region_order;cells=g.cells.map(r=>({reg:r[0],i:r[1],j:r[2],r}));
   const byKey=new Map(cells.map(c=>[c.reg+c.i+','+c.j,c]));
   for(const c of cells){c.nb=[];for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const q=byKey.get(c.reg+(c.i+di)+','+(c.j+dj));if(q)c.nb.push(q)}
-    c.d0=doms(c.r,false);c.dc0=doms(c.r,true)}   // d0 = 칸 단위 권역 안 점수(RQ2·RQ3), dc0 = 칸 단위 공통 기준(RQ1)
+    c.d0=doms(c.r,false)}   // d0 = 칸 단위 권역 안 점수(지도는 주변 3×3 평균)
   buildMap();wirePanels();update();staticText();setMode(st.mode);
 }).catch(err=>{console.error(err);const e=document.createElement('p');e.className='err';e.textContent='데이터나 지도 라이브러리를 불러오지 못했습니다. 인터넷 연결과 data 폴더를 확인해 주세요.';document.body.append(e)});
 }
